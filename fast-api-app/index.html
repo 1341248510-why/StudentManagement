@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>学生与选课管理系统</title>
+
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: #f3f5f8;
+            color: #243047;
+            font-family: Arial, "Microsoft YaHei", sans-serif;
+        }
+        main { max-width: 1050px; margin: 30px auto; padding: 0 16px; }
+        section {
+            background: white;
+            padding: 22px;
+            margin-bottom: 20px;
+            border-radius: 12px;
+            border: 1px solid #e1e5ec;
+        }
+        h1 { margin-bottom: 8px; }
+        h2 { margin-top: 0; font-size: 20px; }
+        .muted { color: #68758b; font-size: 14px; }
+        .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+        input, select, button {
+            font: inherit;
+            padding: 9px 12px;
+            border-radius: 6px;
+            border: 1px solid #cbd3df;
+        }
+        input { max-width: 100%; }
+        input[type="number"] { width: 150px; }
+        button { background: #2563eb; color: white; cursor: pointer; border: 0; }
+        button:disabled { opacity: .5; cursor: not-allowed; }
+        .secondary { background: #e8edf5; color: #243047; }
+        .danger { background: #c73636; }
+        .table-wrap { overflow-x: auto; }
+        table { border-collapse: collapse; width: 100%; margin: 15px 0; }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #e7ebf0; }
+        th { background: #f8fafc; white-space: nowrap; }
+        td button { margin: 2px; }
+        pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+        #result { padding: 14px; background: #f1f5f9; border-radius: 6px; }
+        label { display: inline-flex; align-items: center; gap: 6px; }
+    </style>
+</head>
+
+<body>
+<main>
+    <h1>学生与选课管理系统</h1>
+    <p class="muted">先登录，再查询学生、查看课程和办理选退课。</p>
+
+    <section>
+        <h2>账号登录</h2>
+        <form id="login_form" class="row">
+            <input id="login_username" placeholder="用户名"
+                   autocomplete="username" required>
+            <input id="login_password" type="password" placeholder="密码"
+                   autocomplete="current-password" required>
+            <button type="submit">登录</button>
+            <button type="button" class="secondary" onclick="logout()">退出登录</button>
+        </form>
+        <p id="login_status" class="muted">尚未登录</p>
+        <p class="muted">登录凭证只保存在当前页面内存中，刷新页面后需重新登录。</p>
+    </section>
+
+    <section>
+        <h2>学生列表</h2>
+        <div class="row">
+            <button onclick="runAction(loadStudents)">查询学生</button>
+            <button class="secondary" id="prev_page"
+                    onclick="changePage(-1)" disabled>上一页</button>
+            <span id="page_info">第 1 页</span>
+            <button class="secondary" id="next_page"
+                    onclick="changePage(1)" disabled>下一页</button>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr><th>编号</th><th>姓名</th><th>年龄</th><th>成绩</th><th>操作</th></tr>
+                </thead>
+                <tbody id="student_rows"></tbody>
+            </table>
+        </div>
+    </section>
+
+    <section>
+        <h2 id="student_form_title">添加学生</h2>
+        <p id="editing_info" class="muted">填写后点击保存。修改学生请先点击列表中的“编辑”。</p>
+        <form id="student_form" class="row">
+            <input id="student_name" placeholder="姓名" maxlength="50" required>
+            <input id="student_age" type="number" placeholder="年龄"
+                   min="0" max="150" step="1" required>
+            <input id="student_score" type="number" placeholder="成绩"
+                   min="0" max="100" step="any" required>
+            <button type="submit">保存学生</button>
+            <button type="button" class="secondary" onclick="resetStudentForm()">取消编辑</button>
+        </form>
+    </section>
+
+    <section>
+        <h2>课程与选课</h2>
+        <div class="row">
+            <input id="course_keyword" placeholder="课程关键词，例如 Python">
+            <label>
+                <input id="available_only" type="checkbox">
+                只看有名额的课程
+            </label>
+            <button onclick="runAction(loadCourses)">查询课程</button>
+        </div>
+
+        <p class="muted">选择要办理选课的学生。下拉框显示学生列表当前页的数据，可通过上方翻页切换。</p>
+        <div class="row">
+            <select id="selected_student" onchange="clearEnrollments()">
+                <option value="">请先查询学生</option>
+            </select>
+            <button class="secondary" onclick="runAction(loadStudentCourses)">
+                查看该学生已选课程
+            </button>
+        </div>
+
+        <p class="muted">选课、查看指定学生的课程和退课需要管理员权限。</p>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th>编号</th><th>课程</th><th>容量</th>
+                    <th>已选人数</th><th>剩余名额</th><th>操作</th>
+                </tr>
+                </thead>
+                <tbody id="course_rows"></tbody>
+            </table>
+        </div>
+    </section>
+
+    <section>
+        <h2>该学生的已选课程</h2>
+        <p id="enrollment_hint" class="muted">选择学生后，点击“查看该学生已选课程”。</p>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr><th>选课记录编号</th><th>课程编号</th><th>课程名称</th><th>操作</th></tr>
+                </thead>
+                <tbody id="enrollment_rows"></tbody>
+            </table>
+        </div>
+    </section>
+
+    <section>
+        <h2>操作结果</h2>
+        <pre id="result" role="status">等待操作……</pre>
+    </section>
+</main>
+
+<script>
+    const API = "http://127.0.0.1:8000";
+
+    // 页面状态
+    let accessToken = "";
+    let page = 1;
+    const pageSize = 10;
+    let totalPages = 0;
+    let editingId = null;
+    let busy = false;
+
+    function showResult(data) {
+        document.getElementById("result").textContent =
+            JSON.stringify(data, null, 2);
+    }
+
+    // 统一发送请求：自动携带 token，处理错误响应
+    async function apiRequest(path, method = "GET", body = undefined, auth = true) {
+        const headers = {};
+
+        if (auth) {
+            if (!accessToken) {
+                throw new Error("请先登录");
+            }
+            headers.Authorization = `Bearer ${accessToken}`;
+        }
+
+        if (body !== undefined) {
+            headers["Content-Type"] = "application/json";
+        }
+
+        let response;
+        try {
+            response = await fetch(API + path, {
+                method,
+                headers,
+                body: body === undefined ? undefined : JSON.stringify(body)
+            });
+        } catch {
+            throw new Error("无法连接后端，请检查服务是否启动，以及页面来源是否被 CORS 允许。");
+        }
+
+        // 兼容 JSON 响应和服务器返回的纯文本错误
+        const text = await response.text();
+        let data;
+        try {
+            data = text ? JSON.parse(text) : null;
+        } catch {
+            data = text;
+        }
+
+        if (!response.ok) {
+            const detail = data?.detail ?? data ?? response.statusText;
+            const message = typeof detail === "string"
+                ? detail
+                : JSON.stringify(detail);
+
+            throw new Error(`HTTP ${response.status}：${message}`);
+        }
+
+        return data;
+    }
+
+    // 所有按钮操作共用的错误处理，并避免重复点击
+    async function runAction(action) {
+        if (busy) return;
+
+        busy = true;
+        const buttons = Array.from(document.querySelectorAll("button"));
+        const states = buttons.map(button => button.disabled);
+        buttons.forEach(button => button.disabled = true);
+
+        try {
+            await action();
+        } catch (error) {
+            showResult({message: "操作失败", error: error.message});
+        } finally {
+            buttons.forEach((button, index) => button.disabled = states[index]);
+            busy = false;
+            updatePager();
+        }
+    }
+
+    // 安全地显示文字，不将学生姓名等数据当作 HTML 执行
+    function addCell(row, value) {
+        const cell = document.createElement("td");
+        cell.textContent = value ?? "—";
+        row.appendChild(cell);
+        return cell;
+    }
+
+    function makeButton(text, action, className = "") {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = text;
+        button.className = className;
+        button.onclick = () => runAction(action);
+        return button;
+    }
+
+    function emptyRow(tbody, columns, message) {
+        const row = document.createElement("tr");
+        const cell = addCell(row, message);
+        cell.colSpan = columns;
+        tbody.appendChild(row);
+    }
+
+    function updatePager() {
+        document.getElementById("prev_page").disabled =
+            busy || !accessToken || page <= 1;
+        document.getElementById("next_page").disabled =
+            busy || !accessToken || page >= totalPages;
+    }
+
+    function clearEnrollments() {
+        document.getElementById("enrollment_rows").replaceChildren();
+        document.getElementById("enrollment_hint").textContent =
+            "选择学生后，点击“查看该学生已选课程”。";
+    }
+
+    function resetStudentForm() {
+        editingId = null;
+        document.getElementById("student_form").reset();
+        document.getElementById("student_form_title").textContent = "添加学生";
+        document.getElementById("editing_info").textContent =
+            "填写后点击保存。修改学生请先点击列表中的“编辑”。";
+    }
+
+    function clearSession() {
+        accessToken = "";
+        page = 1;
+        totalPages = 0;
+
+        document.getElementById("login_status").textContent = "尚未登录";
+        document.getElementById("student_rows").replaceChildren();
+        document.getElementById("course_rows").replaceChildren();
+
+        const select = document.getElementById("selected_student");
+        select.replaceChildren(new Option("请先查询学生", ""));
+
+        document.getElementById("page_info").textContent = "第 1 页";
+        clearEnrollments();
+        resetStudentForm();
+        updatePager();
+    }
+
+    function logout() {
+        clearSession();
+        document.getElementById("login_password").value = "";
+        showResult({message: "已退出登录"});
+    }
+
+    // 登录后加载学生和课程
+    document.getElementById("login_form").addEventListener("submit", event => {
+        event.preventDefault();
+
+        runAction(async () => {
+            const username = document.getElementById("login_username").value.trim();
+            const password = document.getElementById("login_password").value;
+
+            if (!username || !password) {
+                throw new Error("请输入用户名和密码");
+            }
+
+            clearSession();
+
+            const data = await apiRequest("/login", "POST", {
+                username,
+                password
+            }, false);
+
+            if (!data?.access_token) {
+                throw new Error("登录响应中缺少 access_token");
+            }
+
+            accessToken = data.access_token;
+            document.getElementById("login_password").value = "";
+            document.getElementById("login_status").textContent = `已登录：${username}`;
+            showResult({message: "登录成功"});
+
+            try {
+                await loadStudents();
+                await loadCourses();
+            } catch (error) {
+                showResult({
+                    message: "登录成功，但列表加载失败",
+                    error: error.message
+                });
+            }
+        });
+    });
+
+    // 查询学生，按页展示
+    async function loadStudents() {
+        let data = await apiRequest(`/students?page=${page}&page_size=${pageSize}`);
+
+        // 删除最后一页的最后一个学生后，回到有效页码
+        if (page > 1 && page > data.total_pages) {
+            page = Math.max(1, data.total_pages);
+            data = await apiRequest(`/students?page=${page}&page_size=${pageSize}`);
+        }
+
+        totalPages = data.total_pages;
+        document.getElementById("page_info").textContent =
+            `第 ${page} 页 / 共 ${totalPages} 页，共 ${data.total} 人`;
+
+        const tbody = document.getElementById("student_rows");
+        tbody.replaceChildren();
+
+        const select = document.getElementById("selected_student");
+        const oldSelection = select.value;
+        select.replaceChildren(new Option("请选择学生", ""));
+
+        for (const student of data.students) {
+            const row = document.createElement("tr");
+
+            addCell(row, student.id);
+            addCell(row, student.name);
+            addCell(row, student.age);
+            addCell(row, student.score);
+
+            const actions = addCell(row, "");
+            actions.appendChild(makeButton("编辑", () => editStudent(student), "secondary"));
+            actions.appendChild(makeButton("删除", () => deleteStudent(student), "danger"));
+
+            tbody.appendChild(row);
+            select.add(new Option(`${student.name}（编号 ${student.id}）`, student.id));
+        }
+
+        if (!data.students.length) {
+            emptyRow(tbody, 5, "暂无学生");
+        }
+
+        select.value = oldSelection;
+        if (!select.value) select.value = "";
+        clearEnrollments();
+        updatePager();
+    }
+
+    function changePage(delta) {
+        runAction(async () => {
+            const previousPage = page;
+            page += delta;
+
+            try {
+                await loadStudents();
+            } catch (error) {
+                page = previousPage;
+                throw error;
+            }
+        });
+    }
+
+    function editStudent(student) {
+        editingId = student.id;
+        document.getElementById("student_name").value = student.name;
+        document.getElementById("student_age").value = student.age ?? "";
+        document.getElementById("student_score").value = student.score ?? "";
+        document.getElementById("student_form_title").textContent = "修改学生";
+        document.getElementById("editing_info").textContent =
+            `正在修改学生编号：${student.id}`;
+        document.getElementById("student_form").scrollIntoView({behavior: "smooth"});
+    }
+
+    // 写入成功后，单独报告刷新失败，避免误以为写入没成功
+    async function finishMutation(message, refresh) {
+        showResult({message});
+
+        try {
+            await refresh();
+        } catch (error) {
+            showResult({
+                message: `${message}，但列表刷新失败，请重新查询`,
+                error: error.message
+            });
+        }
+    }
+
+    document.getElementById("student_form").addEventListener("submit", event => {
+        event.preventDefault();
+
+        runAction(async () => {
+            const name = document.getElementById("student_name").value.trim();
+            const ageText = document.getElementById("student_age").value;
+            const scoreText = document.getElementById("student_score").value;
+            const age = Number(ageText);
+            const score = Number(scoreText);
+
+            if (!name || ageText === "" || scoreText === "") {
+                throw new Error("请填写姓名、年龄和成绩");
+            }
+            if (!Number.isInteger(age) || age < 0 || age > 150) {
+                throw new Error("年龄必须是 0～150 的整数");
+            }
+            if (!Number.isFinite(score) || score < 0 || score > 100) {
+                throw new Error("成绩必须在 0～100 之间");
+            }
+
+            const editing = editingId !== null;
+            const path = editing ? `/students/${editingId}` : "/students/";
+
+            await apiRequest(path, editing ? "PATCH" : "POST", {name, age, score});
+            resetStudentForm();
+
+            await finishMutation(editing ? "修改成功" : "添加成功", loadStudents);
+        });
+    });
+
+    async function deleteStudent(student) {
+        if (!confirm(`确认删除 ${student.name}（编号 ${student.id}）吗？`)) return;
+
+        await apiRequest(`/students/${student.id}`, "DELETE");
+        if (editingId === student.id) resetStudentForm();
+
+        await finishMutation("学生删除成功", loadStudents);
+    }
+
+    // 课程名称搜索和剩余名额筛选
+    async function loadCourses() {
+        const keyword = document.getElementById("course_keyword").value.trim();
+        const availableOnly = document.getElementById("available_only").checked;
+
+        const params = new URLSearchParams();
+        if (keyword) params.set("keyword", keyword);
+        params.set("available_only", String(availableOnly));
+
+        const data = await apiRequest(`/courses?${params.toString()}`);
+        const tbody = document.getElementById("course_rows");
+        tbody.replaceChildren();
+
+        for (const course of data.courses) {
+            const row = document.createElement("tr");
+
+            addCell(row, course.course_id);
+            addCell(row, course.course_name);
+            addCell(row, course.capacity);
+            addCell(row, course.enrolled_count);
+            addCell(row, course.remaining_seats);
+
+            const actions = addCell(row, "");
+            const button = makeButton(
+                course.remaining_seats > 0 ? "选课" : "已满",
+                () => enroll(course)
+            );
+            button.disabled = course.remaining_seats <= 0;
+            actions.appendChild(button);
+            tbody.appendChild(row);
+        }
+
+        if (!data.courses.length) {
+            emptyRow(tbody, 6, "没有符合条件的课程");
+        }
+    }
+
+    function selectedStudentId() {
+        const id = Number(document.getElementById("selected_student").value);
+
+        if (!Number.isInteger(id) || id <= 0) {
+            throw new Error("请先在下拉框中选择学生");
+        }
+
+        return id;
+    }
+
+    // 管理员查询指定学生已选课程
+    async function loadStudentCourses() {
+        const studentId = selectedStudentId();
+        const data = await apiRequest(`/students/${studentId}/courses`);
+
+        // 请求期间如果切换了学生，不显示旧学生的结果
+        if (Number(document.getElementById("selected_student").value) !== studentId) {
+            return;
+        }
+
+        const tbody = document.getElementById("enrollment_rows");
+        tbody.replaceChildren();
+
+        const select = document.getElementById("selected_student");
+        document.getElementById("enrollment_hint").textContent =
+            `当前学生：${select.selectedOptions[0].textContent}`;
+
+        for (const course of data.courses) {
+            const row = document.createElement("tr");
+            addCell(row, course.enrollment_id);
+            addCell(row, course.course_id);
+            addCell(row, course.course_name);
+
+            const actions = addCell(row, "");
+            actions.appendChild(makeButton(
+                "退课",
+                () => unenroll(studentId, course),
+                "danger"
+            ));
+
+            tbody.appendChild(row);
+        }
+
+        if (!data.courses.length) {
+            emptyRow(tbody, 4, "该学生尚未选课");
+        }
+    }
+
+    async function refreshCourseViews() {
+        await loadCourses();
+
+        if (document.getElementById("selected_student").value) {
+            await loadStudentCourses();
+        }
+    }
+
+    async function enroll(course) {
+        const studentId = selectedStudentId();
+
+        await apiRequest("/enrollments", "POST", {
+            student_id: studentId,
+            course_id: course.course_id
+        });
+
+        await finishMutation("选课成功", refreshCourseViews);
+    }
+
+    async function unenroll(studentId, course) {
+        if (!confirm(`确认退掉“${course.course_name}”吗？`)) return;
+
+        await apiRequest(
+            `/students/${studentId}/courses/${course.course_id}`,
+            "DELETE"
+        );
+
+        await finishMutation("退课成功", refreshCourseViews);
+    }
+</script>
+</body>
+</html>

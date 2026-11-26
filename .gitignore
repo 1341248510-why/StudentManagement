@@ -1,6 +1,7 @@
 .venv/
-.idea/
 __pycache__/
 *.pyc
-student.json
-*.log
+.idea/
+.env
+.env.*
+!.env.example
